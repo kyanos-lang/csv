@@ -1,0 +1,80 @@
+//! `csv` 0.1.0 — enterprise-grade RFC 4180 CSV for Kyanos.
+//!
+//! Independent of `std::encode::csv` (minimal tip codec). Default dialect is
+//! RFC 4180; Excel / TSV / comments / BOM / flexible columns are opt-in.
+//! Every fallible call returns `Result<T, CsvError>`.
+
+mod std;
+pub mod error;
+pub mod dialect;
+pub mod record;
+pub mod reader;
+pub mod writer;
+pub mod typed;
+
+pub import error::CsvError;
+pub import error::csv_error;
+pub import error::describe;
+pub import error::err_arg;
+pub import error::err_limit;
+pub import error::err_parse;
+pub import error::err_utf8;
+pub import error::ERR_ARG;
+pub import error::ERR_LIMIT;
+pub import error::ERR_PARSE;
+pub import error::ERR_UTF8;
+
+pub import dialect::CsvOptions;
+pub import dialect::Dialect;
+pub import dialect::Limits;
+pub import dialect::excel;
+pub import dialect::limits_default;
+pub import dialect::options_default;
+pub import dialect::options_excel;
+pub import dialect::options_tsv;
+pub import dialect::rfc4180;
+pub import dialect::tsv;
+
+pub import record::CsvTable;
+pub import record::StringRecord;
+pub import record::record_from_fields;
+pub import record::record_get;
+pub import record::record_get_i;
+pub import record::record_len;
+pub import record::record_new;
+pub import record::record_push;
+pub import record::record_require;
+
+pub import reader::Reader;
+pub import reader::parse;
+pub import reader::parse_header;
+pub import reader::parse_header_opts;
+pub import reader::parse_opts;
+pub import reader::parse_table;
+pub import reader::parse_table_opts;
+pub import reader::read_headers;
+pub import reader::reader;
+pub import reader::reader_opts;
+pub import reader::reader_with;
+
+pub import writer::Writer;
+pub import writer::write;
+pub import writer::write_opts;
+pub import writer::write_record;
+pub import writer::write_rows;
+pub import writer::write_rows_opts;
+pub import writer::writer_finish;
+pub import writer::writer_new;
+pub import writer::writer_opts;
+pub import writer::writer_with;
+
+pub import typed::Person;
+pub import typed::field_bool;
+pub import typed::field_f64;
+pub import typed::field_i64;
+pub import typed::require_field;
+pub import typed::require_named;
+
+pub fn version() -> string {
+    return "0.1.2";
+}

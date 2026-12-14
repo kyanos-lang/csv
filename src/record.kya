@@ -1,0 +1,98 @@
+//! String records and header tables.
+
+mod std;
+
+import error::CsvError;
+import error::err_arg;
+import std::result::Result;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+/// One CSV record (row) as owned string fields.
+pub struct StringRecord {
+    pub fields: Vec<string>,
+}
+
+/// Header row plus data rows.
+pub struct CsvTable {
+    pub headers: Vec<string>,
+    pub rows: Vec<StringRecord>,
+}
+
+pub fn record_new() -> StringRecord {
+    return StringRecord { fields: with_capacity<string>(4) };
+}
+
+pub fn record_from_fields(fields: Vec<string>) -> StringRecord {
+    return StringRecord { fields: fields };
+}
+
+pub fn record_len(rec: &StringRecord) -> usize {
+    return rec.fields.size();
+}
+
+pub fn record_push(rec: &mut StringRecord, field: string) {
+    rec.fields.push(field);
+}
+
+/// Field by 0-based index; empty string if out of range.
+pub fn record_get_i(rec: &StringRecord, i: usize) -> string {
+    if rec.fields.size() > i {
+        return clone(rec.fields.get(i).as_str());
+    }
+    return "";
+}
+
+/// Field by header name; empty if missing. Headers and row must align by index.
+pub fn record_get(headers: &Vec<string>, rec: &StringRecord, name: &str) -> string {
+    let hn = headers.size();
+    let mut i: usize = 0;
+    while hn > i {
+        if headers.get(i).as_str() == name {
+            return record_get_i(rec, i);
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// Require a named field; `ERR_ARG` if missing or empty when `allow_empty` is false.
+pub fn record_require(
+    headers: &Vec<string>,
+    rec: &StringRecord,
+    name: &str,
+    allow_empty: bool
+) -> Result<string, CsvError> {
+    let hn = headers.size();
+    let mut i: usize = 0;
+    while hn > i {
+        if headers.get(i).as_str() == name {
+            let v = record_get_i(rec, i);
+            if !allow_empty && (v.as_str()) == ("") {
+                let bad: Result<string, CsvError> = Result::Err(err_arg("empty required field"));
+                return bad;
+            }
+            let ok: Result<string, CsvError> = Result::Ok(v);
+            return ok;
+        }
+        i = i + 1;
+    }
+    let bad: Result<string, CsvError> = Result::Err(err_arg("missing required field"));
+    return bad;
+}
+
+impl StringRecord {
+    /// Field count (`len` is a reserved keyword in some parse contexts).
+    pub fn field_count(&self) -> usize {
+        return self.fields.size();
+    }
+
+    pub fn get(&self, i: usize) -> string {
+        return record_get_i(self, i);
+    }
+
+    pub fn push(&mut self, field: string) {
+        record_push(self, field);
+    }
+}

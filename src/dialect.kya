@@ -1,0 +1,114 @@
+//! CSV dialect presets and DoS limits.
+//!
+//! Default is **RFC 4180** (`rfc4180()`). Excel / TSV / comments / BOM / trim /
+//! flexible columns are opt-in — never silent default drift.
+
+/// Dialect knobs for parse and write.
+pub struct Dialect {
+    pub delimiter: u8,
+    pub quote: u8,
+    /// When true, writer emits `\r\n`; parser always accepts CR/LF/CRLF.
+    pub crlf_write: bool,
+    /// Trim ASCII spaces around unquoted fields (Excel-ish; not RFC).
+    pub trim: bool,
+    /// Skip lines whose first non-space byte equals this (0 = disabled). Common: `#` = 35.
+    pub comment_byte: u8,
+    /// First record is headers (for `parse_table` / `Reader::read_headers`).
+    pub has_headers: bool,
+    /// Allow uneven field counts across rows (default false → ERR_PARSE on mismatch after first row).
+    pub flexible: bool,
+    /// Strip UTF-8 BOM (`EF BB BF`) at start of input.
+    pub strip_bom: bool,
+    /// Reserved for strict UTF-8 validation of field bytes (v0 fields use `from_utf8`).
+    pub utf8_strict: bool,
+}
+
+/// DoS / size ceilings for parse and write.
+pub struct Limits {
+    pub max_bytes: i32,
+    pub max_rows: i32,
+    pub max_fields: i32,
+    pub max_field_len: i32,
+}
+
+/// Default limits: 8 MiB / 100k rows / 1024 fields / 1 MiB field.
+pub fn limits_default() -> Limits {
+    return Limits {
+        max_bytes: 8388608,
+        max_rows: 100000,
+        max_fields: 1024,
+        max_field_len: 1048576,
+    };
+}
+
+/// RFC 4180: comma, `"`, LF write, no trim/comments/BOM/flexible.
+pub fn rfc4180() -> Dialect {
+    return Dialect {
+        delimiter: 44u8,
+        quote: 34u8,
+        crlf_write: false,
+        trim: false,
+        comment_byte: 0u8,
+        has_headers: false,
+        flexible: false,
+        strip_bom: false,
+        utf8_strict: false,
+    };
+}
+
+/// Excel-oriented: comma, `"`, CRLF write, trim, strip BOM, flexible columns.
+pub fn excel() -> Dialect {
+    return Dialect {
+        delimiter: 44u8,
+        quote: 34u8,
+        crlf_write: true,
+        trim: true,
+        comment_byte: 0u8,
+        has_headers: true,
+        flexible: true,
+        strip_bom: true,
+        utf8_strict: false,
+    };
+}
+
+/// Tab-separated: delimiter TAB, otherwise RFC-like (LF write).
+pub fn tsv() -> Dialect {
+    return Dialect {
+        delimiter: 9u8,
+        quote: 34u8,
+        crlf_write: false,
+        trim: false,
+        comment_byte: 0u8,
+        has_headers: false,
+        flexible: false,
+        strip_bom: false,
+        utf8_strict: false,
+    };
+}
+
+/// Alias used by older kapp callers (`options_default` → RFC + default limits via `CsvOptions`).
+pub struct CsvOptions {
+    pub dialect: Dialect,
+    pub limits: Limits,
+}
+
+pub fn options_default() -> CsvOptions {
+    return CsvOptions {
+        dialect: rfc4180(),
+        limits: limits_default(),
+    };
+}
+
+pub fn options_excel() -> CsvOptions {
+    return CsvOptions {
+        dialect: excel(),
+        limits: limits_default(),
+    };
+}
+
+pub fn options_tsv() -> CsvOptions {
+    return CsvOptions {
+        dialect: tsv(),
+        limits: limits_default(),
+    };
+}

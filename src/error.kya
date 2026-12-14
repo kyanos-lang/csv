@@ -1,0 +1,113 @@
+//! Typed CSV errors with 1-based line/column when known.
+
+mod std;
+
+import std::convert::from::From;
+import std::convert::i32_to_string;
+import std::error::Error;
+import std::error::ErrorKind;
+import std::error::SimpleError;
+import std::error::error_new;
+import std::fmt::Buf;
+import std::fmt::Display;
+import std::fmt::write_string;
+import std::str::clone;
+
+/// Malformed CSV (unclosed quote, bad UTF-8 under strict, …).
+pub const ERR_PARSE: i32 = 1;
+/// DoS / size limit exceeded (bytes, rows, fields, field length).
+pub const ERR_LIMIT: i32 = 2;
+/// Invalid UTF-8 when `utf8_strict` is set (reserved; fields are built via `from_utf8`).
+pub const ERR_UTF8: i32 = 3;
+/// Invalid argument supplied by the caller.
+pub const ERR_ARG: i32 = 4;
+
+/// Parse / write failure. `line` / `column` are 1-based when known (0 = unknown).
+pub struct CsvError {
+    pub code: i32,
+    pub line: i32,
+    pub column: i32,
+    pub message: string,
+}
+
+pub fn csv_error(code: i32, line: i32, column: i32, message: &str) -> CsvError {
+    return CsvError {
+        code: code,
+        line: line,
+        column: column,
+        message: clone(message),
+    };
+}
+
+pub fn err_parse(line: i32, column: i32, message: &str) -> CsvError {
+    return csv_error(ERR_PARSE, line, column, message);
+}
+
+pub fn err_limit(line: i32, column: i32, message: &str) -> CsvError {
+    return csv_error(ERR_LIMIT, line, column, message);
+}
+
+pub fn err_utf8(line: i32, column: i32, message: &str) -> CsvError {
+    return csv_error(ERR_UTF8, line, column, message);
+}
+
+pub fn err_arg(message: &str) -> CsvError {
+    return csv_error(ERR_ARG, 0, 0, message);
+}
+
+pub fn describe(e: &CsvError) -> string {
+    let mut out = clone("csv:");
+    if e.code == ERR_PARSE {
+        out = out + "parse";
+    } else if e.code == ERR_LIMIT {
+        out = out + "limit";
+    } else if e.code == ERR_UTF8 {
+        out = out + "utf8";
+    } else if e.code == ERR_ARG {
+        out = out + "arg";
+    } else {
+        out = out + "code" + i32_to_string(e.code);
+    }
+    if e.line > 0 {
+        out = out + ":line=" + i32_to_string(e.line);
+    }
+    if e.column > 0 {
+        out = out + ":col=" + i32_to_string(e.column);
+    }
+    if (e.message.as_str()) != ("") {
+        out = out + ":" + clone(e.message.as_str());
+    }
+    return out;
+}
+
+impl Error for CsvError {
+    fn kind(&self) -> ErrorKind {
+        if self.code == ERR_LIMIT {
+            return ErrorKind::Other();
+        }
+        if self.code == ERR_ARG {
+            return ErrorKind::Invalid();
+        }
+        return ErrorKind::Parse();
+    }
+
+    fn code(&self) -> i32 {
+        return self.code;
+    }
+
+    fn message(&self) -> string {
+        return describe(self);
+    }
+}
+
+impl Display for CsvError {
+    fn fmt(&self, buf: &mut Buf) {
+        write_string(buf, describe(self));
+    }
+}
+
+impl From<CsvError> for SimpleError {
+    fn from(e: CsvError) -> SimpleError {
+        return error_new(e.kind(), e.code(), e.message());
+    }
+}
