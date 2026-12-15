@@ -1,0 +1,492 @@
+//! Streaming and batch CSV readers (RFC 4180 state machine + dialect).
+
+mod std;
+
+import dialect::CsvOptions;
+import dialect::Dialect;
+import dialect::Limits;
+import dialect::limits_default;
+import dialect::options_default;
+import dialect::rfc4180;
+import error::CsvError;
+import error::err_limit;
+import error::err_parse;
+import record::CsvTable;
+import record::StringRecord;
+import record::record_from_fields;
+import std::iter::Iterator;
+import std::option::Option;
+import std::result::Result;
+import std::str::clone;
+import std::str::from_utf8;
+import std::str::slice;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+/// Cursor over CSV text. Each `next` yields one record.
+pub struct Reader {
+    pub text: string,
+    pub pos: usize,
+    pub line: i32,
+    pub column: i32,
+    pub stopped: bool,
+    pub dialect: Dialect,
+    pub limits: Limits,
+    pub expected_fields: i32,
+    pub headers: Vec<string>,
+    pub headers_read: bool,
+}
+
+fn field_from_buf(buf: &mut Vec<u8>) -> string {
+    if buf.size() == 0 {
+        return "";
+    }
+    let s = from_utf8(buf.as_slice());
+    while buf.size() > 0 {
+        let _ = buf.pop();
+    }
+    return s;
+}
+
+fn clear_bytes(buf: &mut Vec<u8>) {
+    while buf.size() > 0 {
+        let _ = buf.pop();
+    }
+}
+
+fn trim_ascii(s: string) -> string {
+    let view = s.as_str();
+    let n = len(view);
+    let mut a: usize = 0;
+    let mut b: usize = n;
+    while a < b {
+        let c = view[a];
+        if c == 32u8 || c == 9u8 {
+            a = a + 1;
+            continue;
+        }
+        break;
+    }
+    while b > a {
+        let c = view[b - 1];
+        if c == 32u8 || c == 9u8 {
+            b = b - 1;
+            continue;
+        }
+        break;
+    }
+    if a == 0 && b == n {
+        return s;
+    }
+    return clone(slice(view, a, b).as_str());
+}
+
+fn maybe_trim(dialect: &Dialect, field: string, was_quoted: bool) -> string {
+    if dialect.trim && !was_quoted {
+        return trim_ascii(field);
+    }
+    return field;
+}
+
+fn strip_bom_owned(text: string, strip: bool) -> string {
+    let view = text.as_str();
+    let n = len(view);
+    if strip && n >= 3 {
+        if view[0] == 239u8 && view[1] == 187u8 && view[2] == 191u8 {
+            return slice(view, 3usize, n);
+        }
+    }
+    return text;
+}
+
+/// Build a reader over owned text with RFC defaults.
+pub fn reader(text: string) -> Reader {
+    return reader_with(text, rfc4180(), limits_default());
+}
+
+/// Build a reader with explicit dialect and limits.
+pub fn reader_with(text: string, dialect: Dialect, limits: Limits) -> Reader {
+    let body = strip_bom_owned(text, dialect.strip_bom);
+    return Reader {
+        text: body,
+        pos: 0,
+        line: 1,
+        column: 1,
+        stopped: false,
+        dialect: dialect,
+        limits: limits,
+        expected_fields: -1,
+        headers: with_capacity<string>(0),
+        headers_read: false,
+    };
+}
+
+pub fn reader_opts(text: string, opts: CsvOptions) -> Reader {
+    return reader_with(text, opts.dialect, opts.limits);
+}
+
+fn skip_comment_line(r: &mut Reader) -> bool {
+    let cb = r.dialect.comment_byte;
+    if cb == 0u8 {
+        return false;
+    }
+    let view = r.text.as_str();
+    let n = len(view);
+    let mut i: usize = r.pos;
+    // Skip leading spaces/tabs
+    while i < n {
+        let b = view[i];
+        if b == 32u8 || b == 9u8 {
+            i = i + 1;
+            continue;
+        }
+        break;
+    }
+    if i >= n || view[i] != cb {
+        return false;
+    }
+    // Consume until NL
+    while i < n {
+        let b = view[i];
+        if b == 13u8 {
+            if i + 1 < n && view[i + 1] == 10u8 {
+                i = i + 2;
+            } else {
+                i = i + 1;
+            }
+            r.line = r.line + 1;
+            r.column = 1;
+            r.pos = i;
+            return true;
+        }
+        if b == 10u8 {
+            i = i + 1;
+            r.line = r.line + 1;
+            r.column = 1;
+            r.pos = i;
+            return true;
+        }
+        i = i + 1;
+    }
+    r.pos = i;
+    return true;
+}
+
+/// Pull one record. `None` at EOF. After an error, later calls are `None`.
+fn pull(r: &mut Reader) -> Option<Result<StringRecord, CsvError>> {
+    if r.stopped {
+        return Option::None();
+    }
+    loop {
+        if !skip_comment_line(r) {
+            break;
+        }
+    };
+    let view = r.text.as_str();
+    let n = len(view);
+    if r.pos >= n {
+        return Option::None();
+    }
+    if (n as i32) > r.limits.max_bytes {
+        r.stopped = true;
+        let bad: Result<StringRecord, CsvError> = Result::Err(err_limit(1, 1, "input exceeds max_bytes"));
+        return Option::Some(bad);
+    }
+
+    let delim = r.dialect.delimiter;
+    let quote = r.dialect.quote;
+    let mut fields = with_capacity<string>(8);
+    let mut field = with_capacity<u8>(64);
+    let mut in_quotes = false;
+    let mut was_quoted = false;
+    let mut need_flush = false;
+    let mut i: usize = r.pos;
+    let mut line: i32 = r.line;
+    let mut col: i32 = r.column;
+    let start_line = line;
+    let start_col = col;
+
+    while n > i {
+        let b = view[i];
+        if in_quotes {
+            if b == quote {
+                if i + 1 < n && view[i + 1] == quote {
+                    field.push(quote);
+                    i = i + 2;
+                    col = col + 2;
+                    need_flush = true;
+                    continue;
+                }
+                in_quotes = false;
+                i = i + 1;
+                col = col + 1;
+                need_flush = true;
+                continue;
+            }
+            if (field.size() as i32) >= r.limits.max_field_len {
+                r.stopped = true;
+                r.pos = i;
+                r.line = line;
+                r.column = col;
+                let bad: Result<StringRecord, CsvError> =
+                    Result::Err(err_limit(line, col, "field exceeds max_field_len"));
+                return Option::Some(bad);
+            }
+            field.push(b);
+            if b == 10u8 {
+                line = line + 1;
+                col = 1;
+            } else {
+                col = col + 1;
+            }
+            need_flush = true;
+            i = i + 1;
+            continue;
+        }
+
+        if b == quote {
+            in_quotes = true;
+            was_quoted = true;
+            need_flush = true;
+            i = i + 1;
+            col = col + 1;
+            continue;
+        }
+
+        if b == delim {
+            if (field.size() as i32) > r.limits.max_field_len {
+                r.stopped = true;
+                let bad: Result<StringRecord, CsvError> =
+                    Result::Err(err_limit(line, col, "field exceeds max_field_len"));
+                return Option::Some(bad);
+            }
+            if (fields.size() as i32) >= r.limits.max_fields {
+                r.stopped = true;
+                let bad: Result<StringRecord, CsvError> =
+                    Result::Err(err_limit(line, col, "row exceeds max_fields"));
+                return Option::Some(bad);
+            }
+            let raw = field_from_buf(&mut field);
+            fields.push(maybe_trim(&r.dialect, raw, was_quoted));
+            was_quoted = false;
+            need_flush = true;
+            i = i + 1;
+            col = col + 1;
+            continue;
+        }
+
+        if b == 13u8 || b == 10u8 {
+            if (field.size() as i32) > r.limits.max_field_len {
+                r.stopped = true;
+                let bad: Result<StringRecord, CsvError> =
+                    Result::Err(err_limit(line, col, "field exceeds max_field_len"));
+                return Option::Some(bad);
+            }
+            if (fields.size() as i32) >= r.limits.max_fields {
+                r.stopped = true;
+                let bad: Result<StringRecord, CsvError> =
+                    Result::Err(err_limit(line, col, "row exceeds max_fields"));
+                return Option::Some(bad);
+            }
+            let raw = field_from_buf(&mut field);
+            fields.push(maybe_trim(&r.dialect, raw, was_quoted));
+            if b == 13u8 && i + 1 < n && view[i + 1] == 10u8 {
+                i = i + 2;
+            } else {
+                i = i + 1;
+            }
+            line = line + 1;
+            col = 1;
+            r.pos = i;
+            r.line = line;
+            r.column = col;
+            return finish_row(r, fields, start_line, start_col);
+        }
+
+        if (field.size() as i32) >= r.limits.max_field_len {
+            r.stopped = true;
+            let bad: Result<StringRecord, CsvError> =
+                Result::Err(err_limit(line, col, "field exceeds max_field_len"));
+            return Option::Some(bad);
+        }
+        field.push(b);
+        need_flush = true;
+        i = i + 1;
+        col = col + 1;
+    }
+
+    if in_quotes {
+        r.stopped = true;
+        r.pos = i;
+        r.line = line;
+        r.column = col;
+        let bad: Result<StringRecord, CsvError> =
+            Result::Err(err_parse(line, col, "unclosed quote"));
+        return Option::Some(bad);
+    }
+
+    if need_flush {
+        if (field.size() as i32) > r.limits.max_field_len {
+            r.stopped = true;
+            let bad: Result<StringRecord, CsvError> =
+                Result::Err(err_limit(line, col, "field exceeds max_field_len"));
+            return Option::Some(bad);
+        }
+        if (fields.size() as i32) >= r.limits.max_fields {
+            r.stopped = true;
+            let bad: Result<StringRecord, CsvError> =
+                Result::Err(err_limit(line, col, "row exceeds max_fields"));
+            return Option::Some(bad);
+        }
+        let raw = field_from_buf(&mut field);
+        fields.push(maybe_trim(&r.dialect, raw, was_quoted));
+        r.pos = i;
+        r.line = line;
+        r.column = col;
+        return finish_row(r, fields, start_line, start_col);
+    }
+
+    clear_bytes(&mut field);
+    r.pos = i;
+    r.line = line;
+    r.column = col;
+    return Option::None();
+}
+
+fn finish_row(
+    r: &mut Reader,
+    fields: Vec<string>,
+    start_line: i32,
+    start_col: i32
+) -> Option<Result<StringRecord, CsvError>> {
+    let nfields = fields.size() as i32;
+    if r.expected_fields < 0 {
+        r.expected_fields = nfields;
+    } else if !r.dialect.flexible && nfields != r.expected_fields {
+        r.stopped = true;
+        let bad: Result<StringRecord, CsvError> =
+            Result::Err(err_parse(start_line, start_col, "uneven field count"));
+        return Option::Some(bad);
+    }
+    let ok: Result<StringRecord, CsvError> = Result::Ok(record_from_fields(fields));
+    return Option::Some(ok);
+}
+
+impl Reader {
+    pub fn next(&mut self) -> Option<Result<StringRecord, CsvError>> {
+        return pull(self);
+    }
+}
+
+impl Iterator<Result<StringRecord, CsvError>> for Reader {
+    fn next(&mut self) -> Option<Result<StringRecord, CsvError>> {
+        return pull(self);
+    }
+}
+
+/// First record as headers. Later `next` calls are data rows.
+pub fn read_headers(r: &mut Reader) -> Result<Vec<string>, CsvError> {
+    match r.next() {
+        None => {
+            let bad: Result<Vec<string>, CsvError> =
+                Result::Err(err_parse(r.line, r.column, "missing header row"));
+            return bad;
+        }
+        Some(row) => {
+            match row {
+                Err(e) => {
+                    let bad: Result<Vec<string>, CsvError> = Result::Err(e);
+                    return bad;
+                }
+                Ok(rec) => {
+                    r.headers = rec.fields;
+                    r.headers_read = true;
+                    let ok: Result<Vec<string>, CsvError> = Result::Ok(clone_headers(&r.headers));
+                    return ok;
+                }
+            };
+        }
+    };
+}
+
+fn clone_headers(h: &Vec<string>) -> Vec<string> {
+    let mut out = with_capacity<string>(h.size());
+    let n = h.size();
+    let mut i: usize = 0;
+    while n > i {
+        out.push(clone(h.get(i).as_str()));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Batch-parse all records with default RFC options.
+pub fn parse(input: &str) -> Result<Vec<StringRecord>, CsvError> {
+    return parse_opts(input, options_default());
+}
+
+/// Batch-parse with explicit options.
+pub fn parse_opts(input: &str, opts: CsvOptions) -> Result<Vec<StringRecord>, CsvError> {
+    let mut r = reader_opts(clone(input), opts);
+    let mut rows = with_capacity<StringRecord>(16);
+    loop {
+        match r.next() {
+            None => {
+                break;
+            }
+            Some(item) => {
+                match item {
+                    Err(e) => {
+                        let bad: Result<Vec<StringRecord>, CsvError> = Result::Err(e);
+                        return bad;
+                    }
+                    Ok(rec) => {
+                        if (rows.size() as i32) >= r.limits.max_rows {
+                            let bad: Result<Vec<StringRecord>, CsvError> =
+                                Result::Err(err_limit(r.line, 1, "input exceeds max_rows"));
+                            return bad;
+                        }
+                        rows.push(rec);
+                    }
+                };
+            }
+        };
+    };
+    let ok: Result<Vec<StringRecord>, CsvError> = Result::Ok(rows);
+    return ok;
+}
+
+/// Parse with first row as headers.
+pub fn parse_table(input: &str) -> Result<CsvTable, CsvError> {
+    return parse_table_opts(input, options_default());
+}
+
+pub fn parse_table_opts(input: &str, opts: CsvOptions) -> Result<CsvTable, CsvError> {
+    match parse_opts(input, opts) {
+        Err(e) => {
+            let bad: Result<CsvTable, CsvError> = Result::Err(e);
+            return bad;
+        }
+        Ok(all) => {
+            let mut rows = all;
+            if rows.size() == 0 {
+                let bad: Result<CsvTable, CsvError> =
+                    Result::Err(err_parse(1, 1, "missing header row"));
+                return bad;
+            }
+            let first = rows.remove(0);
+            let table = CsvTable { headers: first.fields, rows: rows };
+            let ok: Result<CsvTable, CsvError> = Result::Ok(table);
+            return ok;
+        }
+    };
+}
+
+/// Compatibility alias for `parse_header`.
+pub fn parse_header(input: &str) -> Result<CsvTable, CsvError> {
+    return parse_table(input);
+}
+
+pub fn parse_header_opts(input: &str, opts: CsvOptions) -> Result<CsvTable, CsvError> {
+    return parse_table_opts(input, opts);
+}

@@ -1,0 +1,421 @@
+//! Offline `csv` smoke: RFC 4180 vectors, dialects, limits, streaming, typed.
+//! Prints `csv_smoke_ok` on success.
+
+mod std;
+mod error;
+mod dialect;
+mod record;
+mod reader;
+mod writer;
+mod typed;
+
+import dialect::excel;
+import dialect::limits_default;
+import dialect::options_default;
+import dialect::options_tsv;
+import error::CsvError;
+import error::ERR_LIMIT;
+import error::ERR_PARSE;
+import error::describe;
+import std::result::Result;
+import reader::parse;
+import reader::parse_opts;
+import reader::parse_table;
+import reader::read_headers;
+import reader::reader;
+import reader::reader_with;
+import record::StringRecord;
+import record::record_get;
+import record::record_new;
+import record::record_push;
+import std::io::println;
+import std::str::contains;
+import std::str::clone;
+import std::str::from_utf8;
+import std::vec::with_capacity;
+import typed::Person;
+import writer::write;
+import writer::write_opts;
+import writer::write_record;
+import writer::writer_new;
+
+fn fail(msg: &str) {
+    println(clone(msg) + "_fail");
+    abort();
+}
+
+fn expect(ok: bool, label: &str) {
+    if !ok {
+        fail(label);
+    }
+    println(clone(label) + "_ok");
+}
+
+fn test_basic() {
+    match parse("a,b\nc,d") {
+        Err(_) => {
+            fail("basic");
+        }
+        Ok(rows) => {
+            expect(rows.size() == 2, "basic_rows");
+            expect(rows.get(0).get(0).as_str() == "a", "basic_a");
+            expect(rows.get(1).get(1).as_str() == "d", "basic_d");
+        }
+    };
+}
+
+fn test_empty() {
+    match parse("") {
+        Err(_) => {
+            fail("empty");
+        }
+        Ok(rows) => {
+            expect(rows.size() == 0, "empty");
+        }
+    };
+}
+
+fn test_quoted() {
+    match parse("\"a,b\",\"x\"\"y\"\n\"line\nbreak\",z") {
+        Err(_) => {
+            fail("quoted");
+        }
+        Ok(rows) => {
+            expect(rows.size() == 2, "quoted_rows");
+            expect(rows.get(0).get(0).as_str() == "a,b", "quoted_comma");
+            expect(rows.get(0).get(1).as_str() == "x\"y", "quoted_escape");
+            expect(rows.get(1).get(0).as_str() == "line\nbreak", "quoted_nl");
+            expect(rows.get(1).get(1).as_str() == "z", "quoted_z");
+        }
+    };
+}
+
+fn test_headers() {
+    match parse_table("name,age\nAda,36\nBob,41") {
+        Err(_) => {
+            fail("header");
+        }
+        Ok(table) => {
+            expect(table.headers.size() == 2, "header_cols");
+            expect(table.rows.size() == 2, "header_rows");
+            let age = record_get(&table.headers, table.rows.get(0), "age");
+            expect(age.as_str() == "36", "header_get");
+            let miss = record_get(&table.headers, table.rows.get(0), "nope");
+            expect(miss.as_str() == "", "header_miss");
+        }
+    };
+}
+
+fn test_roundtrip() {
+    let mut rec = record_new();
+    record_push(&mut rec, "hello");
+    record_push(&mut rec, "world,x");
+    let mut rows = with_capacity<StringRecord>(1);
+    rows.push(rec);
+    match write(&rows) {
+        Err(_) => {
+            fail("write");
+        }
+        Ok(text) => {
+            expect(contains(text.as_str(), "\"world,x\""), "write_quote");
+            match parse(text.as_str()) {
+                Err(_) => {
+                    fail("roundtrip");
+                }
+                Ok(got) => {
+                    expect(
+                        got.get(0).get(0).as_str() == "hello" && got.get(0).get(1).as_str() == "world,x",
+                        "roundtrip"
+                    );
+                }
+            };
+        }
+    };
+}
+
+fn test_crlf_write() {
+    let mut opts = options_default();
+    opts.dialect.crlf_write = true;
+    let mut rec = record_new();
+    record_push(&mut rec, "x");
+    let mut rows = with_capacity<StringRecord>(1);
+    rows.push(rec);
+    match write_opts(&rows, opts) {
+        Err(_) => {
+            fail("crlf");
+        }
+        Ok(text) => {
+            expect(contains(text.as_str(), "\r\n"), "crlf");
+        }
+    };
+}
+
+fn test_delim() {
+    let mut opts = options_default();
+    opts.dialect.delimiter = 59u8;
+    match parse_opts("a;b\nc;d", opts) {
+        Err(_) => {
+            fail("delim");
+        }
+        Ok(rows) => {
+            expect(
+                rows.get(0).get(1).as_str() == "b" && rows.get(1).get(0).as_str() == "c",
+                "delim"
+            );
+        }
+    };
+}
+
+fn test_unclosed() {
+    match parse("\"unclosed") {
+        Ok(_) => {
+            fail("unclosed");
+        }
+        Err(e) => {
+            expect(e.code == ERR_PARSE, "unclosed");
+            expect(contains(describe(&e).as_str(), "unclosed"), "unclosed_msg");
+        }
+    };
+}
+
+fn test_limit() {
+    let mut tiny = options_default();
+    tiny.limits.max_bytes = 4;
+    match parse_opts("hello,world", tiny) {
+        Ok(_) => {
+            fail("limit");
+        }
+        Err(e) => {
+            expect(e.code == ERR_LIMIT, "limit");
+        }
+    };
+}
+
+fn test_streaming() {
+    let mut rows = reader("a,b\n\"c,d\",\"e\"\"f\"");
+    match rows.next() {
+        None => {
+            fail("stream1");
+        }
+        Some(r0) => {
+            match r0 {
+                Err(_) => {
+                    fail("stream1e");
+                }
+                Ok(rec) => {
+                    expect(rec.get(0).as_str() == "a" && rec.get(1).as_str() == "b", "stream1");
+                }
+            };
+        }
+    };
+    match rows.next() {
+        None => {
+            fail("stream2");
+        }
+        Some(r1) => {
+            match r1 {
+                Err(_) => {
+                    fail("stream2e");
+                }
+                Ok(rec) => {
+                    expect(rec.get(0).as_str() == "c,d" && rec.get(1).as_str() == "e\"f", "stream2");
+                }
+            };
+        }
+    };
+    match rows.next() {
+        None => {
+            expect(true, "stream_eof");
+        }
+        Some(_) => {
+            fail("stream_eof");
+        }
+    };
+}
+
+fn test_read_headers_stream() {
+    let mut hdr = reader("name,age\nAda,36");
+    match read_headers(&mut hdr) {
+        Err(_) => {
+            fail("read_headers");
+        }
+        Ok(names) => {
+            expect(names.get(0).as_str() == "name" && names.get(1).as_str() == "age", "read_headers");
+        }
+    };
+    match hdr.next() {
+        None => {
+            fail("hdr_data");
+        }
+        Some(got) => {
+            match got {
+                Err(_) => {
+                    fail("hdr_data_e");
+                }
+                Ok(rec) => {
+                    expect(rec.get(0).as_str() == "Ada" && rec.get(1).as_str() == "36", "hdr_data");
+                }
+            };
+        }
+    };
+}
+
+fn test_tsv() {
+    match parse_opts("a\tb\nc\td", options_tsv()) {
+        Err(_) => {
+            fail("tsv");
+        }
+        Ok(rows) => {
+            expect(rows.get(0).get(1).as_str() == "b" && rows.get(1).get(0).as_str() == "c", "tsv");
+        }
+    };
+}
+
+fn test_bom_comment_trim_flexible() {
+    // UTF-8 BOM + comment + trim + uneven flexible
+    let d = excel();
+    let lim = limits_default();
+    // BOM + " a , b \n#skip\nx,y,z"
+    let mut body = with_capacity<u8>(64);
+    body.push(239u8);
+    body.push(187u8);
+    body.push(191u8);
+    // " a , b \n"
+    body.push(32u8);
+    body.push(97u8);
+    body.push(32u8);
+    body.push(44u8);
+    body.push(32u8);
+    body.push(98u8);
+    body.push(32u8);
+    body.push(10u8);
+    // "#skip\n"
+    body.push(35u8);
+    body.push(115u8);
+    body.push(107u8);
+    body.push(105u8);
+    body.push(112u8);
+    body.push(10u8);
+    // "x,y,z"
+    body.push(120u8);
+    body.push(44u8);
+    body.push(121u8);
+    body.push(44u8);
+    body.push(122u8);
+    let text = from_utf8(body.as_slice());
+    let mut dialect = d;
+    dialect.comment_byte = 35u8;
+    let mut r = reader_with(text, dialect, lim);
+    match r.next() {
+        None => {
+            fail("excel1");
+        }
+        Some(row) => {
+            match row {
+                Err(_) => {
+                    fail("excel1e");
+                }
+                Ok(rec) => {
+                    expect(rec.get(0).as_str() == "a" && rec.get(1).as_str() == "b", "excel_trim");
+                }
+            };
+        }
+    };
+    match r.next() {
+        None => {
+            fail("excel2");
+        }
+        Some(row) => {
+            match row {
+                Err(_) => {
+                    fail("excel2e");
+                }
+                Ok(rec) => {
+                    expect(record::record_len(&rec) == 3usize && rec.get(2).as_str() == "z", "excel_flex");
+                }
+            };
+        }
+    };
+}
+
+fn test_uneven_strict() {
+    match parse("a,b\nc,d,e") {
+        Ok(_) => {
+            fail("uneven");
+        }
+        Err(e) => {
+            expect(e.code == ERR_PARSE, "uneven");
+        }
+    };
+}
+
+fn test_writer_stream() {
+    let mut w = writer_new();
+    let mut r0 = record_new();
+    record_push(&mut r0, "a");
+    record_push(&mut r0, "b");
+    match write_record(&mut w, &r0) {
+        Err(_) => {
+            fail("wstream");
+        }
+        Ok(_) => {}
+    };
+    let text = w.finish();
+    expect(contains(text.as_str(), "a,b"), "wstream");
+}
+
+fn test_typed_person() {
+    let mut rec = record_new();
+    record_push(&mut rec, "Ada");
+    record_push(&mut rec, "36");
+    let decoded: Result<Person, CsvError> = Person::from_record(&rec);
+    match decoded {
+        Err(_) => {
+            fail("person_from");
+        }
+        Ok(p) => {
+            expect(p.name.as_str() == "Ada" && p.age == 36i64, "person_from");
+            let encoded: Result<StringRecord, CsvError> = p.to_record();
+            match encoded {
+                Err(_) => {
+                    fail("person_to");
+                }
+                Ok(out) => {
+                    expect(out.get(0).as_str() == "Ada" && out.get(1).as_str() == "36", "person_to");
+                }
+            };
+        }
+    };
+}
+
+fn test_crlf_parse() {
+    match parse("a,b\r\nc,d") {
+        Err(_) => {
+            fail("crlf_parse");
+        }
+        Ok(rows) => {
+            expect(rows.size() == 2 && rows.get(1).get(0).as_str() == "c", "crlf_parse");
+        }
+    };
+}
+
+fn main() {
+    test_basic();
+    test_empty();
+    test_quoted();
+    test_headers();
+    test_roundtrip();
+    test_crlf_write();
+    test_crlf_parse();
+    test_delim();
+    test_unclosed();
+    test_limit();
+    test_streaming();
+    test_read_headers_stream();
+    test_tsv();
+    test_bom_comment_trim_flexible();
+    test_uneven_strict();
+    test_writer_stream();
+    test_typed_person();
+    println("csv_smoke_ok");
+}

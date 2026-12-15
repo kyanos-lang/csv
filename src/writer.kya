@@ -1,0 +1,211 @@
+//! CSV writer (RFC 4180 quoting + dialect).
+
+mod std;
+
+import dialect::CsvOptions;
+import dialect::Dialect;
+import dialect::Limits;
+import dialect::limits_default;
+import dialect::options_default;
+import dialect::rfc4180;
+import error::CsvError;
+import error::err_limit;
+import record::StringRecord;
+import std::result::Result;
+import std::str::clone;
+import std::str::from_utf8;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+/// Incremental writer into an owned byte buffer.
+pub struct Writer {
+    pub dialect: Dialect,
+    pub limits: Limits,
+    pub out: Vec<u8>,
+    pub rows_written: i32,
+    pub bom_written: bool,
+}
+
+fn needs_quote(field: &str, delim: u8, quote: u8) -> bool {
+    let n = len(field);
+    let mut i: usize = 0;
+    while n > i {
+        let b = field[i];
+        if b == delim || b == quote || b == 10u8 || b == 13u8 {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn push_raw(out: &mut Vec<u8>, field: &str) {
+    let n = len(field);
+    let mut i: usize = 0;
+    while n > i {
+        out.push(field[i]);
+        i = i + 1;
+    }
+}
+
+fn push_quoted(out: &mut Vec<u8>, field: &str, quote: u8) {
+    out.push(quote);
+    let n = len(field);
+    let mut i: usize = 0;
+    while n > i {
+        let b = field[i];
+        if b == quote {
+            out.push(quote);
+            out.push(quote);
+        } else {
+            out.push(b);
+        }
+        i = i + 1;
+    }
+    out.push(quote);
+}
+
+pub fn writer_new() -> Writer {
+    return writer_with(rfc4180(), limits_default());
+}
+
+pub fn writer_with(dialect: Dialect, limits: Limits) -> Writer {
+    return Writer {
+        dialect: dialect,
+        limits: limits,
+        out: with_capacity<u8>(256),
+        rows_written: 0,
+        bom_written: false,
+    };
+}
+
+pub fn writer_opts(opts: CsvOptions) -> Writer {
+    return writer_with(opts.dialect, opts.limits);
+}
+
+fn ensure_bom(w: &mut Writer) {
+    if w.dialect.strip_bom && !w.bom_written {
+        // Optional write BOM when strip_bom is used as Excel-ish “emit BOM” signal.
+        w.out.push(239u8);
+        w.out.push(187u8);
+        w.out.push(191u8);
+        w.bom_written = true;
+    }
+}
+
+/// Write one record. Returns error on limits.
+pub fn write_record(w: &mut Writer, rec: &StringRecord) -> Result<(), CsvError> {
+    if w.rows_written >= w.limits.max_rows {
+        let bad: Result<(), CsvError> = Result::Err(err_limit(w.rows_written + 1, 1, "rows exceed max_rows"));
+        return bad;
+    }
+    if (rec.fields.size() as i32) > w.limits.max_fields {
+        let bad: Result<(), CsvError> =
+            Result::Err(err_limit(w.rows_written + 1, 1, "row exceeds max_fields"));
+        return bad;
+    }
+    if w.rows_written == 0 {
+        ensure_bom(w);
+    } else {
+        // Previous row already ended with newline; nothing between rows.
+    }
+    let delim = w.dialect.delimiter;
+    let quote = w.dialect.quote;
+    let fn_ = rec.fields.size();
+    let mut c: usize = 0;
+    while fn_ > c {
+        if c > 0 {
+            w.out.push(delim);
+        }
+        let field = rec.fields.get(c).as_str();
+        if (len(field) as i32) > w.limits.max_field_len {
+            let bad: Result<(), CsvError> =
+                Result::Err(err_limit(w.rows_written + 1, (c as i32) + 1, "field exceeds max_field_len"));
+            return bad;
+        }
+        if needs_quote(field, delim, quote) {
+            push_quoted(&mut w.out, field, quote);
+        } else {
+            push_raw(&mut w.out, field);
+        }
+        c = c + 1;
+    }
+    if w.dialect.crlf_write {
+        w.out.push(13u8);
+        w.out.push(10u8);
+    } else {
+        w.out.push(10u8);
+    }
+    if (w.out.size() as i32) > w.limits.max_bytes {
+        let bad: Result<(), CsvError> =
+            Result::Err(err_limit(w.rows_written + 1, 1, "output exceeds max_bytes"));
+        return bad;
+    }
+    w.rows_written = w.rows_written + 1;
+    let ok: Result<(), CsvError> = Result::Ok(());
+    return ok;
+}
+
+/// Finish writer into a string (keeps trailing newline when rows present).
+pub fn writer_finish(w: &Writer) -> string {
+    if w.rows_written == 0 {
+        return "";
+    }
+    return from_utf8(w.out.as_slice());
+}
+
+impl Writer {
+    pub fn write_record(&mut self, rec: &StringRecord) -> Result<(), CsvError> {
+        return write_record(self, rec);
+    }
+
+    pub fn finish(&self) -> string {
+        return writer_finish(self);
+    }
+}
+
+/// Serialize records with default RFC options.
+pub fn write(rows: &Vec<StringRecord>) -> Result<string, CsvError> {
+    return write_opts(rows, options_default());
+}
+
+/// Serialize with explicit options.
+pub fn write_opts(rows: &Vec<StringRecord>, opts: CsvOptions) -> Result<string, CsvError> {
+    let mut w = writer_opts(opts);
+    let n = rows.size();
+    let mut i: usize = 0;
+    while n > i {
+        write_record(&mut w, rows.get(i))?;
+        i = i + 1;
+    }
+    let ok: Result<string, CsvError> = Result::Ok(writer_finish(&w));
+    return ok;
+}
+
+/// Write `Vec<Vec<string>>` (row-major table shape).
+pub fn write_rows(rows: &Vec<Vec<string>>) -> Result<string, CsvError> {
+    return write_rows_opts(rows, options_default());
+}
+
+pub fn write_rows_opts(rows: &Vec<Vec<string>>, opts: CsvOptions) -> Result<string, CsvError> {
+    let mut recs = with_capacity<StringRecord>(rows.size());
+    let n = rows.size();
+    let mut i: usize = 0;
+    while n > i {
+        let row = rows.get(i);
+        let mut fields = with_capacity<string>(row.size());
+        let m = row.size();
+        let mut j: usize = 0;
+        while m > j {
+            fields.push(clone_field(row.get(j).as_str()));
+            j = j + 1;
+        }
+        recs.push(StringRecord { fields: fields });
+        i = i + 1;
+    }
+    return write_opts(&recs, opts);
+}
+
+fn clone_field(s: &str) -> string {
+    return clone(s);
+}

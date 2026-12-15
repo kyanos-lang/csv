@@ -1,0 +1,166 @@
+//! Typed record helpers (manual `impl`, no derive macros).
+//!
+//! Intended interface shape (when `Result<Self, E>` is supported on tip):
+//! ```ignore
+//! interface FromRecord {
+//!     fn from_record(rec: &StringRecord) -> Result<Self, CsvError>;
+//! }
+//! interface ToRecord {
+//!     fn to_record(&self) -> Result<StringRecord, CsvError>;
+//! }
+//! ```
+//! Until then: inherent methods / free helpers with the same names.
+
+mod std;
+
+import error::CsvError;
+import error::err_arg;
+import error::err_parse;
+import record::StringRecord;
+import record::record_get;
+import record::record_get_i;
+import record::record_new;
+import record::record_push;
+import std::convert::i64_to_string;
+import std::result::Result;
+import std::str::clone;
+import std::str::parse_bool;
+import std::str::parse_f64;
+import std::str::parse_i64;
+import std::vec::Vec;
+
+/// Require field by 0-based index.
+pub fn require_field(rec: &StringRecord, i: usize, allow_empty: bool) -> Result<string, CsvError> {
+    if rec.fields.size() <= i {
+        let bad: Result<string, CsvError> = Result::Err(err_arg("missing field index"));
+        return bad;
+    }
+    let v = record_get_i(rec, i);
+    if !allow_empty && (v.as_str()) == ("") {
+        let bad: Result<string, CsvError> = Result::Err(err_arg("empty required field"));
+        return bad;
+    }
+    let ok: Result<string, CsvError> = Result::Ok(v);
+    return ok;
+}
+
+/// Require named field given headers.
+pub fn require_named(
+    headers: &Vec<string>,
+    rec: &StringRecord,
+    name: &str,
+    allow_empty: bool
+) -> Result<string, CsvError> {
+    let v = record_get(headers, rec, name);
+    let hn = headers.size();
+    let mut found = false;
+    let mut i: usize = 0;
+    while hn > i {
+        if headers.get(i).as_str() == name {
+            found = true;
+            break;
+        }
+        i = i + 1;
+    }
+    if !found {
+        let bad: Result<string, CsvError> = Result::Err(err_arg("missing required field"));
+        return bad;
+    }
+    if !allow_empty && (v.as_str()) == ("") {
+        let bad: Result<string, CsvError> = Result::Err(err_arg("empty required field"));
+        return bad;
+    }
+    let ok: Result<string, CsvError> = Result::Ok(v);
+    return ok;
+}
+
+pub fn field_i64(rec: &StringRecord, i: usize) -> Result<i64, CsvError> {
+    match require_field(rec, i, false) {
+        Err(e) => {
+            let bad: Result<i64, CsvError> = Result::Err(e);
+            return bad;
+        }
+        Ok(s) => {
+            match parse_i64(s.as_str()) {
+                Err(_) => {
+                    let bad: Result<i64, CsvError> =
+                        Result::Err(err_parse(0, (i as i32) + 1, "invalid i64"));
+                    return bad;
+                }
+                Ok(v) => {
+                    let ok: Result<i64, CsvError> = Result::Ok(v);
+                    return ok;
+                }
+            };
+        }
+    };
+}
+
+pub fn field_bool(rec: &StringRecord, i: usize) -> Result<bool, CsvError> {
+    match require_field(rec, i, false) {
+        Err(e) => {
+            let bad: Result<bool, CsvError> = Result::Err(e);
+            return bad;
+        }
+        Ok(s) => {
+            match parse_bool(s.as_str()) {
+                Err(_) => {
+                    let bad: Result<bool, CsvError> =
+                        Result::Err(err_parse(0, (i as i32) + 1, "invalid bool"));
+                    return bad;
+                }
+                Ok(v) => {
+                    let ok: Result<bool, CsvError> = Result::Ok(v);
+                    return ok;
+                }
+            };
+        }
+    };
+}
+
+pub fn field_f64(rec: &StringRecord, i: usize) -> Result<f64, CsvError> {
+    match require_field(rec, i, false) {
+        Err(e) => {
+            let bad: Result<f64, CsvError> = Result::Err(e);
+            return bad;
+        }
+        Ok(s) => {
+            match parse_f64(s.as_str()) {
+                Err(_) => {
+                    let bad: Result<f64, CsvError> =
+                        Result::Err(err_parse(0, (i as i32) + 1, "invalid f64"));
+                    return bad;
+                }
+                Ok(v) => {
+                    let ok: Result<f64, CsvError> = Result::Ok(v);
+                    return ok;
+                }
+            };
+        }
+    };
+}
+
+/// Example typed row for smoke / docs (`from_record` / `to_record` naming).
+pub struct Person {
+    pub name: string,
+    pub age: i64,
+}
+
+impl Person {
+    /// `FromRecord`-shaped decode.
+    pub fn from_record(rec: &StringRecord) -> Result<Person, CsvError> {
+        let name = require_field(rec, 0usize, false)?;
+        let age = field_i64(rec, 1usize)?;
+        let ok: Result<Person, CsvError> = Result::Ok(Person { name: name, age: age });
+        return ok;
+    }
+
+    /// `ToRecord`-shaped encode.
+    pub fn to_record(&self) -> Result<StringRecord, CsvError> {
+        let mut rec = record_new();
+        record_push(&mut rec, clone(self.name.as_str()));
+        record_push(&mut rec, i64_to_string(self.age));
+        let ok: Result<StringRecord, CsvError> = Result::Ok(rec);
+        return ok;
+    }
+}
