@@ -1,7 +1,7 @@
 # csv
 
 Enterprise **RFC 4180 CSV codec** for Kyanos: dialects, DoS limits, streaming
-`Reader`/`Writer`, `StringRecord`/`CsvTable`, and typed helpers. Pure Kya.
+`Reader`/`Writer`, `StringRecord`/`CsvTable`, and typed helpers. Pure Kyanos.
 Excel / TSV / BOM / trim / flexible / comments are **opt-in** — never silent
 default drift. Prefer over `std::encode::csv` in apps.
 

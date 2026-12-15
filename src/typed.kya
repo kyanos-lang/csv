@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Typed record helpers (manual `impl`, no derive macros).
 //!
 //! Intended interface shape (when `Result<Self, E>` is supported on tip):
@@ -74,6 +80,7 @@ pub fn require_named(
     return ok;
 }
 
+/// Require field by 0-based index as i64.
 pub fn field_i64(rec: &StringRecord, i: usize) -> Result<i64, CsvError> {
     match require_field(rec, i, false) {
         Err(e) => {
@@ -96,6 +103,7 @@ pub fn field_i64(rec: &StringRecord, i: usize) -> Result<i64, CsvError> {
     };
 }
 
+/// Require field by 0-based index as bool.
 pub fn field_bool(rec: &StringRecord, i: usize) -> Result<bool, CsvError> {
     match require_field(rec, i, false) {
         Err(e) => {
@@ -118,6 +126,7 @@ pub fn field_bool(rec: &StringRecord, i: usize) -> Result<bool, CsvError> {
     };
 }
 
+/// Require field by 0-based index as f64.
 pub fn field_f64(rec: &StringRecord, i: usize) -> Result<f64, CsvError> {
     match require_field(rec, i, false) {
         Err(e) => {
@@ -146,6 +155,7 @@ pub struct Person {
     pub age: i64,
 }
 
+/// Implement the Person struct.
 impl Person {
     /// `FromRecord`-shaped decode.
     pub fn from_record(rec: &StringRecord) -> Result<Person, CsvError> {

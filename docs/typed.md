@@ -31,7 +31,7 @@ path (see smoke / `Person` for the supported shapes).
 ## Pitfalls
 
 - Expecting auto-derived `CsvRecord` traits — not shipped.
-- Assuming tip `interface` + `Result<Self>` works today.
+- Assuming `interface` + `Result<Self>` works today.
 
 ## Related
 

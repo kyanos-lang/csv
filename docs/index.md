@@ -6,11 +6,11 @@ Package source of truth for integrating **`csv`** (**0.1.0**): an enterprise
 Aimed at Kyanos **developers**, **programmers**, and **architects** who parse
 and write tabular text without silent dialect drift.
 
-Pure Kya (no native shim). Requires toolchain **Kyanos 1.0.105**. Every
+Pure Kyanos (no native shim). Requires toolchain **Kyanos 1.0.105**. Every
 fallible call returns `Result<T, CsvError>`.
 
 **Default dialect is RFC 4180.** Excel / TSV / comments / BOM / trim / flexible
-columns are **opt-in**. Prefer this package over tip `std::encode::csv` in apps.
+columns are **opt-in**. Prefer this package over `std::encode::csv` in apps.
 
 ## What you will be able to do
 

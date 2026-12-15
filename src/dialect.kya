@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! CSV dialect presets and DoS limits.
 //!
 //! Default is **RFC 4180** (`rfc4180()`). Excel / TSV / comments / BOM / trim /
@@ -92,6 +98,7 @@ pub struct CsvOptions {
     pub limits: Limits,
 }
 
+/// Alias for RFC + default limits via `CsvOptions` (`options_default`).
 pub fn options_default() -> CsvOptions {
     return CsvOptions {
         dialect: rfc4180(),
@@ -99,6 +106,7 @@ pub fn options_default() -> CsvOptions {
     };
 }
 
+/// Alias for Excel + default limits via `CsvOptions` (`options_excel`).
 pub fn options_excel() -> CsvOptions {
     return CsvOptions {
         dialect: excel(),
@@ -106,6 +114,7 @@ pub fn options_excel() -> CsvOptions {
     };
 }
 
+/// Alias for Tab-separated + default limits via `CsvOptions` (`options_tsv`).
 pub fn options_tsv() -> CsvOptions {
     return CsvOptions {
         dialect: tsv(),

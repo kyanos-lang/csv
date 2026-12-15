@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! String records and header tables.
 
 mod std;
@@ -20,18 +26,22 @@ pub struct CsvTable {
     pub rows: Vec<StringRecord>,
 }
 
+/// Create a new StringRecord.
 pub fn record_new() -> StringRecord {
     return StringRecord { fields: with_capacity<string>(4) };
 }
 
+/// Create a new StringRecord from a Vec of strings.
 pub fn record_from_fields(fields: Vec<string>) -> StringRecord {
     return StringRecord { fields: fields };
 }
 
+/// Get the length of a StringRecord.
 pub fn record_len(rec: &StringRecord) -> usize {
     return rec.fields.size();
 }
 
+/// Push a field to a StringRecord.
 pub fn record_push(rec: &mut StringRecord, field: string) {
     rec.fields.push(field);
 }
@@ -82,6 +92,7 @@ pub fn record_require(
     return bad;
 }
 
+/// Implement the StringRecord struct.
 impl StringRecord {
     /// Field count (`len` is a reserved keyword in some parse contexts).
     pub fn field_count(&self) -> usize {

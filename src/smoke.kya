@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Offline `csv` smoke: RFC 4180 vectors, dialects, limits, streaming, typed.
 //! Prints `csv_smoke_ok` on success.
 
@@ -39,11 +45,13 @@ import writer::write_opts;
 import writer::write_record;
 import writer::writer_new;
 
+/// Fail a test.
 fn fail(msg: &str) {
     println(clone(msg) + "_fail");
     abort();
 }
 
+/// Expect a result to be true.
 fn expect(ok: bool, label: &str) {
     if !ok {
         fail(label);
@@ -51,6 +59,7 @@ fn expect(ok: bool, label: &str) {
     println(clone(label) + "_ok");
 }
 
+/// Test basic CSV parsing.
 fn test_basic() {
     match parse("a,b\nc,d") {
         Err(_) => {
@@ -64,6 +73,7 @@ fn test_basic() {
     };
 }
 
+/// Test empty CSV parsing.
 fn test_empty() {
     match parse("") {
         Err(_) => {
@@ -75,6 +85,7 @@ fn test_empty() {
     };
 }
 
+/// Test quoted CSV parsing.
 fn test_quoted() {
     match parse("\"a,b\",\"x\"\"y\"\n\"line\nbreak\",z") {
         Err(_) => {
@@ -90,6 +101,7 @@ fn test_quoted() {
     };
 }
 
+/// Test CSV parsing with headers.
 fn test_headers() {
     match parse_table("name,age\nAda,36\nBob,41") {
         Err(_) => {
@@ -106,6 +118,7 @@ fn test_headers() {
     };
 }
 
+/// Test CSV roundtrip.
 fn test_roundtrip() {
     let mut rec = record_new();
     record_push(&mut rec, "hello");
@@ -133,6 +146,7 @@ fn test_roundtrip() {
     };
 }
 
+/// Test CSV writing with CRLF line endings.
 fn test_crlf_write() {
     let mut opts = options_default();
     opts.dialect.crlf_write = true;
@@ -150,6 +164,7 @@ fn test_crlf_write() {
     };
 }
 
+/// Test CSV parsing with a custom delimiter.
 fn test_delim() {
     let mut opts = options_default();
     opts.dialect.delimiter = 59u8;
@@ -166,6 +181,7 @@ fn test_delim() {
     };
 }
 
+/// Test CSV parsing with an unclosed quote.
 fn test_unclosed() {
     match parse("\"unclosed") {
         Ok(_) => {
@@ -178,6 +194,7 @@ fn test_unclosed() {
     };
 }
 
+/// Test CSV parsing with a limit.
 fn test_limit() {
     let mut tiny = options_default();
     tiny.limits.max_bytes = 4;
@@ -191,6 +208,7 @@ fn test_limit() {
     };
 }
 
+/// Test CSV streaming.
 fn test_streaming() {
     let mut rows = reader("a,b\n\"c,d\",\"e\"\"f\"");
     match rows.next() {
@@ -233,6 +251,7 @@ fn test_streaming() {
     };
 }
 
+/// Test CSV reading headers from a stream.
 fn test_read_headers_stream() {
     let mut hdr = reader("name,age\nAda,36");
     match read_headers(&mut hdr) {
@@ -260,6 +279,7 @@ fn test_read_headers_stream() {
     };
 }
 
+/// Test CSV parsing with a TSV dialect.
 fn test_tsv() {
     match parse_opts("a\tb\nc\td", options_tsv()) {
         Err(_) => {
@@ -271,6 +291,7 @@ fn test_tsv() {
     };
 }
 
+/// Test CSV parsing with a BOM, comment, trim, and uneven flexible.
 fn test_bom_comment_trim_flexible() {
     // UTF-8 BOM + comment + trim + uneven flexible
     let d = excel();
@@ -338,6 +359,7 @@ fn test_bom_comment_trim_flexible() {
     };
 }
 
+/// Test CSV parsing with an uneven number of fields.
 fn test_uneven_strict() {
     match parse("a,b\nc,d,e") {
         Ok(_) => {
@@ -349,6 +371,7 @@ fn test_uneven_strict() {
     };
 }
 
+/// Test CSV writing to a stream.
 fn test_writer_stream() {
     let mut w = writer_new();
     let mut r0 = record_new();
@@ -364,6 +387,7 @@ fn test_writer_stream() {
     expect(contains(text.as_str(), "a,b"), "wstream");
 }
 
+/// Test CSV parsing with a typed record.
 fn test_typed_person() {
     let mut rec = record_new();
     record_push(&mut rec, "Ada");
@@ -388,6 +412,7 @@ fn test_typed_person() {
     };
 }
 
+/// Test CSV parsing with CRLF line endings.
 fn test_crlf_parse() {
     match parse("a,b\r\nc,d") {
         Err(_) => {
@@ -399,6 +424,7 @@ fn test_crlf_parse() {
     };
 }
 
+/// Main function to run the tests.
 fn main() {
     test_basic();
     test_empty();

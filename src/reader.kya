@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Streaming and batch CSV readers (RFC 4180 state machine + dialect).
 
 mod std;
@@ -37,6 +43,7 @@ pub struct Reader {
     pub headers_read: bool,
 }
 
+/// Convert a buffer of bytes to a string.
 fn field_from_buf(buf: &mut Vec<u8>) -> string {
     if buf.size() == 0 {
         return "";
@@ -48,12 +55,14 @@ fn field_from_buf(buf: &mut Vec<u8>) -> string {
     return s;
 }
 
+/// Clear the bytes of a buffer.
 fn clear_bytes(buf: &mut Vec<u8>) {
     while buf.size() > 0 {
         let _ = buf.pop();
     }
 }
 
+/// Trim ASCII spaces from a string.
 fn trim_ascii(s: string) -> string {
     let view = s.as_str();
     let n = len(view);
@@ -81,6 +90,7 @@ fn trim_ascii(s: string) -> string {
     return clone(slice(view, a, b).as_str());
 }
 
+/// Maybe trim ASCII spaces from a field.
 fn maybe_trim(dialect: &Dialect, field: string, was_quoted: bool) -> string {
     if dialect.trim && !was_quoted {
         return trim_ascii(field);
@@ -88,6 +98,7 @@ fn maybe_trim(dialect: &Dialect, field: string, was_quoted: bool) -> string {
     return field;
 }
 
+/// Strip UTF-8 BOM from a string.
 fn strip_bom_owned(text: string, strip: bool) -> string {
     let view = text.as_str();
     let n = len(view);
@@ -121,10 +132,12 @@ pub fn reader_with(text: string, dialect: Dialect, limits: Limits) -> Reader {
     };
 }
 
+/// Build a reader with explicit options.
 pub fn reader_opts(text: string, opts: CsvOptions) -> Reader {
     return reader_with(text, opts.dialect, opts.limits);
 }
 
+/// Skip a comment line.
 fn skip_comment_line(r: &mut Reader) -> bool {
     let cb = r.dialect.comment_byte;
     if cb == 0u8 {
@@ -353,6 +366,7 @@ fn pull(r: &mut Reader) -> Option<Result<StringRecord, CsvError>> {
     return Option::None();
 }
 
+/// Finish a row.
 fn finish_row(
     r: &mut Reader,
     fields: Vec<string>,
@@ -372,12 +386,14 @@ fn finish_row(
     return Option::Some(ok);
 }
 
+/// Implement the next method for the Reader struct.
 impl Reader {
     pub fn next(&mut self) -> Option<Result<StringRecord, CsvError>> {
         return pull(self);
     }
 }
 
+/// Implement the Iterator trait for the Reader struct.
 impl Iterator<Result<StringRecord, CsvError>> for Reader {
     fn next(&mut self) -> Option<Result<StringRecord, CsvError>> {
         return pull(self);
@@ -409,6 +425,7 @@ pub fn read_headers(r: &mut Reader) -> Result<Vec<string>, CsvError> {
     };
 }
 
+/// Clone the headers.
 fn clone_headers(h: &Vec<string>) -> Vec<string> {
     let mut out = with_capacity<string>(h.size());
     let n = h.size();
@@ -461,6 +478,7 @@ pub fn parse_table(input: &str) -> Result<CsvTable, CsvError> {
     return parse_table_opts(input, options_default());
 }
 
+/// Parse with first row as headers and explicit options.
 pub fn parse_table_opts(input: &str, opts: CsvOptions) -> Result<CsvTable, CsvError> {
     match parse_opts(input, opts) {
         Err(e) => {
@@ -482,11 +500,12 @@ pub fn parse_table_opts(input: &str, opts: CsvOptions) -> Result<CsvTable, CsvEr
     };
 }
 
-/// Compatibility alias for `parse_header`.
+/// Compatibility alias for `parse_table`.
 pub fn parse_header(input: &str) -> Result<CsvTable, CsvError> {
     return parse_table(input);
 }
 
+/// Parse with first row as headers and explicit options.
 pub fn parse_header_opts(input: &str, opts: CsvOptions) -> Result<CsvTable, CsvError> {
     return parse_table_opts(input, opts);
 }

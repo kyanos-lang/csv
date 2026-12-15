@@ -1,6 +1,12 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! `csv` 0.1.3 — enterprise-grade RFC 4180 CSV for Kyanos.
 //!
-//! Independent of `std::encode::csv` (minimal tip codec). Default dialect is
+//! Independent of `std::encode::csv` (minimal codec). Default dialect is
 //! RFC 4180; Excel / TSV / comments / BOM / flexible columns are opt-in.
 //! Every fallible call returns `Result<T, CsvError>`.
 
@@ -75,6 +81,7 @@ pub import typed::field_i64;
 pub import typed::require_field;
 pub import typed::require_named;
 
+/// Get the version of the `csv` package.
 pub fn version() -> string {
     return "0.1.3";
 }

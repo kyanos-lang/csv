@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Typed CSV errors with 1-based line/column when known.
 
 mod std;
@@ -30,6 +36,7 @@ pub struct CsvError {
     pub message: string,
 }
 
+/// Create a new CSV error.
 pub fn csv_error(code: i32, line: i32, column: i32, message: &str) -> CsvError {
     return CsvError {
         code: code,
@@ -39,22 +46,27 @@ pub fn csv_error(code: i32, line: i32, column: i32, message: &str) -> CsvError {
     };
 }
 
+/// Create a new parse error.
 pub fn err_parse(line: i32, column: i32, message: &str) -> CsvError {
     return csv_error(ERR_PARSE, line, column, message);
 }
 
+/// Create a new limit error.
 pub fn err_limit(line: i32, column: i32, message: &str) -> CsvError {
     return csv_error(ERR_LIMIT, line, column, message);
 }
 
+/// Create a new UTF-8 error.
 pub fn err_utf8(line: i32, column: i32, message: &str) -> CsvError {
     return csv_error(ERR_UTF8, line, column, message);
 }
 
+/// Create a new argument error.
 pub fn err_arg(message: &str) -> CsvError {
     return csv_error(ERR_ARG, 0, 0, message);
 }
 
+/// Describe a CSV error.
 pub fn describe(e: &CsvError) -> string {
     let mut out = clone("csv:");
     if e.code == ERR_PARSE {
@@ -80,6 +92,7 @@ pub fn describe(e: &CsvError) -> string {
     return out;
 }
 
+/// Implement the Error trait for CsvError.
 impl Error for CsvError {
     fn kind(&self) -> ErrorKind {
         if self.code == ERR_LIMIT {
@@ -100,12 +113,14 @@ impl Error for CsvError {
     }
 }
 
+/// Implement the Display trait for CsvError.
 impl Display for CsvError {
     fn fmt(&self, buf: &mut Buf) {
         write_string(buf, describe(self));
     }
 }
 
+/// Implement the From trait for CsvError to SimpleError.
 impl From<CsvError> for SimpleError {
     fn from(e: CsvError) -> SimpleError {
         return error_new(e.kind(), e.code(), e.message());

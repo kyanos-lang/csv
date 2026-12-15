@@ -3,7 +3,7 @@
 ## Goal
 
 Provide an enterprise RFC 4180 CSV codec with explicit dialects and DoS limits,
-without replacing the tip std floor or inventing silent Excel defaults.
+without replacing the std floor or inventing silent Excel defaults.
 
 ## Invariants
 
@@ -12,8 +12,8 @@ without replacing the tip std floor or inventing silent Excel defaults.
 | Default | `rfc4180()` / `options_default()` — comma, `"`, LF write, strict field counts |
 | Opt-in | Excel / TSV / BOM / trim / comments / flexible never silent |
 | Result | Fallible APIs return `Result<T, CsvError>`; use `?` |
-| Pure Kya | No native shim |
-| vs std | Independent of tip `std::encode::csv` (minimal streaming for examples) |
+| Pure Kyanos | No native shim |
+| vs std | Independent of `std::encode::csv` (minimal streaming for examples) |
 
 ## Shape
 
@@ -34,9 +34,9 @@ text / rows
 
 ## Non-goals
 
-- Replacing tip `std::encode::csv` as the language floor for examples
+- Replacing `std::encode::csv` as the language floor for examples
 - Parquet / Iceberg / `herring` / `glacier` columnar formats
-- Derive macros or `interface` methods returning `Result<Self, E>` (tip gap)
+- Derive macros or `interface` methods returning `Result<Self, E>` (gap)
 - Enforcing `utf8_strict` today (reserved)
 
 ## Related

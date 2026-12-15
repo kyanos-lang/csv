@@ -78,7 +78,7 @@ uneven strict fail, `Person` typed encode/decode.
 ## Pitfalls
 
 - Expecting Excel trim/BOM/flexible without `excel()` / `options_excel()`.
-- Using tip `std::encode::csv` for production DoS ceilings.
+- Using `std::encode::csv` for production DoS ceilings.
 
 ## Related
 
